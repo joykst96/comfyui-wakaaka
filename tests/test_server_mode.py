@@ -226,12 +226,14 @@ class HookTest(unittest.TestCase):
         self.assertEqual(self.calls, [(WID, 1, True, "")])
 
     def test_links_are_left_for_execution(self):
+        # 훅은 전개하지 않고(값을 모른다) 실행 입력만 고정한다. 워크플로와 화면은 그대로다. 자세한 것은 test_same_input.py
         for k in ("wildcard", "seed", "follow_latest", "lock"):
             inputs = {"wildcard": WID, "seed": 1, "follow_latest": True, "lock": "", k: ["5", 0]}
             p = make_prompt(inputs)
             before = copy.deepcopy(p)
             hook.on_prompt(p, self.filler(), self.send, "tok")
-            self.assertEqual(p, before, k)
+            self.assertEqual(p["prompt"]["3"]["inputs"], {**inputs, "text": ""}, k)
+            self.assertEqual((p["extra_data"], p["prompt"]["9"]), (before["extra_data"], before["prompt"]["9"]), k)
         self.assertEqual((self.calls, self.sent), ([], []))
 
     def test_errors_become_markers(self):
@@ -290,7 +292,8 @@ class NodeRunTest(unittest.TestCase):
         self.assertEqual(out, ("late 9",))
         self.assertEqual(pnginfo["workflow"]["nodes"][0]["widgets_values"][-2], "late 9")
         self.assertEqual(self.sent[0][1]["text"], "late 9")
-        self.assertNotEqual(node.WakaakaWildcard.IS_CHANGED(lock=old), node.WakaakaWildcard.IS_CHANGED(lock=old))  # NaN
+        # 실행할 때 채우는 노드도 매번 실행하지 않는다(2026-11-22 전에는 NaN): 다시 실행할지는 ComfyUI 캐시 열쇠가 정한다
+        self.assertEqual(node.WakaakaWildcard.IS_CHANGED(lock=old), "")
 
     def test_fill_error_at_execution(self):
         def boom(*a):

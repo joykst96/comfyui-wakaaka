@@ -8,7 +8,9 @@
 6. 펼 것(참조나 선택지)이 하나라도 있으면 전개 결과(SPEC 4.4 정리까지 끝난 것) 전체의 띄어쓰기를 다듬는다(`tidy`,
    DESIGN 8절 "결과 다듬기"). 없으면 전개기 결과 그대로다. Wakaaka Wildcard에는 없는 노드 규칙이다.
 
-모드와 상관없이 노드에서 전개한다(서버에는 임의 텍스트를 전개하는 엔드포인트가 없다). 항상 최신으로 전개하고 lock은 기록만 한다.
+모드와 상관없이 노드에서 전개한다(서버에는 임의 텍스트를 전개하는 엔드포인트가 없다). 최신으로 전개하고 lock은 기록만 한다.
+같은 입력(서버 주소, 이름을 ID로 바꾼 텍스트, seed)으로 이미 전개했으면 서버를 부르지 않고 그 결과를 돌려준다
+(DESIGN 8절 "같은 입력이면 다시 받지 않는다").
 서버에 연결할 수 없으면 기존 로컬 모드처럼 마지막으로 받은 최신 lock의 캐시로 전개한다. 최신 lock은 Text 자기 기록(`latest-text/`)을
 먼저 보고, 없으면 Wakaaka Wildcard의 기록(`latest/`)을 본다. Text는 버전 번호를 모르므로 Wildcard의 기록에는 쓰지 않는다.
 """
@@ -47,7 +49,7 @@ class TextResult:
         self.text = text  # 전개 결과(result 위젯)
         self.refs = refs  # 이름 → ID (텍스트에 나오는 순서)
         self.lock = lock  # ID → 해시
-        self.source = source  # "local" | "cache"(서버에 닿지 않아 캐시로 전개)
+        self.source = source  # "local" | "cache"(서버에 닿지 않아 캐시로 전개) | "memo"(같은 입력이라 다시 받지 않음)
 
     def __repr__(self):
         return f"TextResult({self.text!r}, refs={self.refs}, {self.source})"
@@ -217,8 +219,28 @@ def _merge(bundles):
     return (lock, docs), None
 
 
-def fill_text(text, seed, refs_value, settings, client=None, cache=None, userlists=None):
-    """큐에 넣을 때 노드 하나를 채운다 → TextResult. 채울 수 없으면 FillError."""
+def resolve_refs(text, refs_value, settings, client=None, userlists=None):
+    """텍스트에 나오는 이름 → ID 표(lock 없는 refs 값). 못 찾은 이름이나 문법 오류는 FillError.
+
+    seed가 링크라 훅이 전개하지 못하는 노드의 실행 입력을 고정하는 데 쓴다(DESIGN 8절 "같은 입력이면 다시 받지 않는다").
+    """
+    if not isinstance(text, str):
+        raise FillError("text가 문자열이 아님")
+    if settings.url is None:
+        raise FillError(f"와카아카 서버 주소 설정이 올바르지 않음: {settings.raw_url!r} (설정 → Wakaaka)")
+    return dump_refs_value(to_stored(text, refs_value, settings, client or Client(settings.url), userlists)[1], {})
+
+
+def refs_only(refs_value):
+    """refs 값에서 이름 → ID 표만 남긴다(lock을 뺀다). 틀린 값이면 빈 표."""
+    return dump_refs_value(parse_refs_value(refs_value).get("refs", {}), {})
+
+
+def fill_text(text, seed, refs_value, settings, client=None, cache=None, userlists=None, memo=None):
+    """큐에 넣을 때 노드 하나를 채운다 → TextResult. 채울 수 없으면 FillError.
+
+    memo(memo.Memo)를 주면 같은 입력(서버 주소, 이름을 ID로 바꾼 텍스트, seed)으로 이미 전개한 결과를 서버를 부르지 않고 돌려준다.
+    """
     if not isinstance(text, str):
         raise FillError("text가 문자열이 아님")
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= SEED_MAX:
@@ -227,6 +249,11 @@ def fill_text(text, seed, refs_value, settings, client=None, cache=None, userlis
         raise FillError(f"와카아카 서버 주소 설정이 올바르지 않음: {settings.raw_url!r} (설정 → Wakaaka)")
     client = client or Client(settings.url)
     stored, refs, ids, expands = to_stored(text, refs_value, settings, client, userlists)
+    key = ("text", settings.url, stored, seed)
+    hit = memo.get(key) if memo is not None else None
+    if hit is not None:
+        out, lock = hit
+        return TextResult(out, refs, dict(lock), "memo")
     got = [_latest(wid, client, cache) for wid in ids]
     merged, clash = _merge([b for b, _ in got])
     if merged is None:  # 받는 사이에 하위 와일드카드가 갱신됨: 한 번 다시 받는다
@@ -245,4 +272,7 @@ def fill_text(text, seed, refs_value, settings, client=None, cache=None, userlis
         raise FillError(f"전개하지 못함: {e.code}" + (f" ({e.wildcard})" if e.wildcard else "")) from None
     source = "cache" if any(s == "cache" for _, s in got) else "local"
     # 펼 것이 없으면 손으로 친 텍스트이므로 친 대로 둔다(SPEC 4.4 정리는 전개기가 이미 했다)
-    return TextResult(tidy(out) if expands else out, refs, lock, source)
+    out = tidy(out) if expands else out
+    if memo is not None and source != "cache":  # 캐시로 전개한 결과는 기억하지 않는다: 서버가 돌아오면 최신을 받는다
+        memo.put(key, (out, dict(lock)))
+    return TextResult(out, refs, lock, source)

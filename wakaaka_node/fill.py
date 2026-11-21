@@ -7,6 +7,8 @@
   고정 lock의 문서가 모두 캐시에 있으면 서버를 부르지 않는다. 옛 버전이라 묶음으로 받을 수 없으면 `/resolve`로 받는다.
 - 서버에 닿지 않으면 두 모드 모두 캐시(고정 lock, 없으면 마지막으로 받은 최신 lock)로 전개한다.
 - 버전 번호(lock 표시 "v12에 고정")는 `/meta`로 얻는다.
+- 같은 입력(모드, 서버 주소, ID, seed, 고정 lock)으로 이미 전개했으면 서버를 부르지 않고 그 결과를 돌려준다
+  (DESIGN 8절 "같은 입력이면 다시 받지 않는다"). 웹에서 고친 내용은 seed나 입력이 바뀔 때 반영된다.
 """
 
 import logging
@@ -31,7 +33,7 @@ class Result:
         self.text = text
         self.lock = lock
         self.version = version
-        self.source = source  # "server" | "local" | "cache"(서버에 닿지 않아 캐시로 전개)
+        self.source = source  # "server" | "local" | "cache"(서버에 닿지 않아 캐시로 전개) | "memo"(같은 입력이라 다시 받지 않음)
 
     def __repr__(self):
         return f"Result({self.wid}, v{self.version}, {self.source}, {self.text!r})"
@@ -41,7 +43,8 @@ def not_found(wid, why=""):
     return FillError(f"와일드카드를 찾을 수 없음: {wid}" + (f" ({why})" if why else ""))
 
 
-def fill(wildcard, seed, follow_latest, lock_value, settings, client=None, cache=None, prefetch=None):
+def fill(wildcard, seed, follow_latest, lock_value, settings, client=None, cache=None, prefetch=None, memo=None):
+    """memo(memo.Memo)를 주면 같은 입력으로 이미 전개한 결과를 서버를 부르지 않고 돌려준다(source "memo")."""
     wid = extract_id(wildcard)
     if wid is None:
         raise FillError(f"와일드카드 ID를 읽을 수 없음: {str(wildcard)[:80]!r} (12자 ID나 와일드카드 웹 주소를 넣으세요)")
@@ -55,6 +58,12 @@ def fill(wildcard, seed, follow_latest, lock_value, settings, client=None, cache
         lv = parse_lock_value(lock_value)
         if lv and "lock" in lv and wid in lv["lock"]:
             fixed = lv
+    key = ("wildcard", settings.mode, settings.url, wid, seed,
+           (tuple(sorted(fixed["lock"].items())), fixed["v"]) if fixed is not None else None)
+    hit = memo.get(key) if memo is not None else None
+    if hit is not None:
+        text, lock, version = hit
+        return Result(wid, text, dict(lock), version, "memo")
     try:
         if settings.mode == "local":
             r = _local(wid, seed, fixed, client, cache)
@@ -73,6 +82,9 @@ def fill(wildcard, seed, follow_latest, lock_value, settings, client=None, cache
             cache.put_latest(wid, r.lock, r.version)
         except OSError:
             log.exception("[wakaaka] cache write failed")
+    # 캐시로 전개한 결과(_offline)는 위에서 돌아가므로 기억하지 않는다. 버전 번호를 못 얻은 최신(그 사이 새 버전이 저장됨)도 다음에 다시 받는다
+    if memo is not None and (fixed is not None or r.version is not None):
+        memo.put(key, (r.text, dict(r.lock), r.version))
     return r
 
 

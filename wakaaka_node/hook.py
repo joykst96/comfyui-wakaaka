@@ -9,15 +9,20 @@
 2. `extra_data.extra_pnginfo.workflow`: PNG에 저장되는 워크플로의 위젯 값.
 3. `send_sync`: 큐에 넣은 브라우저의 위젯.
 
-wildcard·seed·follow_latest·lock(Text는 text·seed·refs) 중 하나라도 링크로 들어오면 훅은 값을 모르므로 건너뛰고, 실행할 때 채운다(node.py).
+wildcard·seed·follow_latest·lock(Text는 text·seed·refs) 중 하나라도 링크로 들어오면 훅은 값을 모르므로 전개하지 않고, 실행할 때 채운다(node.py).
+그 노드에는 훅이 두 가지를 한다(DESIGN 8절 "같은 입력이면 다시 받지 않는다").
+- 실행 입력을 고정한다(`pin_*`): 결과 칸을 비우고 refs는 이름 → ID 표만 남긴다. 화면 갱신으로 ComfyUI 캐시 열쇠가 바뀌지 않게 한다.
+- 같은 입력(`link_key`)으로 실행 때 채운 값을 기억하고 있으면 PNG 워크플로와 화면에 다시 써 넣는다.
+  ComfyUI 캐시가 그 노드를 건너뛰면 실행 함수가 불리지 않기 때문이다.
 """
 
+import hashlib
 import json
 import logging
 
 from .fill import FillError
 from .ids import dump_lock_value
-from .text import dump_refs_value
+from .text import dump_refs_value, refs_only
 
 NODE_TYPE = "WakaakaWildcard"
 EVENT = "wakaaka.fill"
@@ -39,22 +44,29 @@ def error_value(message):
     return json.dumps({"error": message}, ensure_ascii=False)
 
 
-def on_prompt(json_data, fill_node, send, run_token, fill_text=None):
-    """fill_node(wildcard, seed, follow_latest, lock) → fill.Result, fill_text(text, seed, refs) → text.TextResult, send(event, data, sid)."""
+def on_prompt(json_data, fill_node, send, run_token, fill_text=None, resolve_refs=None, published=None):
+    """fill_node(wildcard, seed, follow_latest, lock) → fill.Result, fill_text(text, seed, refs) → text.TextResult, send(event, data, sid).
+
+    resolve_refs(text, refs) → 이름 → ID 표만 든 refs 값(text.resolve_refs). published는 실행 때 채운 값의 기억(memo.Memo).
+    """
     if not isinstance(json_data, dict) or not isinstance(json_data.get("prompt"), dict):
         return json_data
     sid = json_data.get("client_id") or None
     workflow = _get(json_data, "extra_data", "extra_pnginfo", "workflow")
+    linked = []  # 링크 입력이라 실행할 때 채울 노드
     for nid, node in json_data["prompt"].items():
         if not isinstance(node, dict) or not isinstance(node.get("inputs"), dict):
             continue
         if node.get("class_type") in TEXT_TYPES and fill_text is not None:
-            _text_node(nid, node["inputs"], fill_text, workflow, send, sid, run_token)
+            if _text_node(nid, node["inputs"], fill_text, workflow, send, sid, run_token, resolve_refs):
+                linked.append(nid)
             continue
         if node.get("class_type") != NODE_TYPE:
             continue
         inputs = node["inputs"]
         if any(is_link(inputs.get(k)) for k in FILL_INPUTS):
+            pin_wildcard(inputs)
+            linked.append(nid)
             continue
         try:
             r = fill_node(inputs.get("wildcard"), inputs.get("seed"), inputs.get("follow_latest") is not False, inputs.get("lock", ""))
@@ -66,26 +78,125 @@ def on_prompt(json_data, fill_node, send, run_token, fill_text=None):
             inputs["lock"] = error_value(f"내부 오류: {type(e).__name__}: {e}")
             continue
         publish(nid, r, inputs, workflow, send, sid, run_token)
+    # 모든 노드를 채우고 고정한 뒤에 본다: 열쇠에 위쪽 노드의 입력이 들어가기 때문이다
+    if published is not None:
+        for nid in linked:
+            republish(json_data["prompt"], nid, published, workflow, send, sid)
     return json_data
 
 
-def _text_node(nid, inputs, fill_text, workflow, send, sid, run_token):
-    if any(is_link(inputs.get(k)) for k in TEXT_INPUTS):
+def pin_wildcard(inputs):
+    """링크 입력인 Wakaaka Wildcard의 실행 입력을 고정한다. 결과 칸은 실행 때 쓰지 않으므로 비우고,
+    lock은 follow_latest가 켜져 있으면 쓰지 않으므로 비운다(꺼져 있거나 링크면 고정할 lock이라 그대로 둔다)."""
+    if not is_link(inputs.get("text")):
+        inputs["text"] = ""
+    follow = inputs.get("follow_latest")
+    if not is_link(inputs.get("lock")) and not is_link(follow) and follow is not False:
+        inputs["lock"] = ""
+
+
+def pin_text(nid, inputs, resolve_refs):
+    """링크 입력인 텍스트 노드의 실행 입력을 고정한다. 결과 칸은 비우고 refs는 이름 → ID 표만 남긴다.
+    text가 값이면 여기서 이름을 해석해 표를 채운다(처음 해석된 이름 때문에 다음 큐의 캐시 열쇠가 바뀌지 않게)."""
+    if not is_link(inputs.get("result")):
+        inputs["result"] = ""
+    refs = inputs.get("refs", "")
+    if is_link(refs):
         return
+    if resolve_refs is None or is_link(inputs.get("text")):
+        inputs["refs"] = refs_only(refs)
+        return
+    try:
+        inputs["refs"] = resolve_refs(inputs.get("text"), refs)
+    except FillError as e:
+        inputs["refs"] = error_value(str(e))
+    except Exception as e:  # 훅의 예외는 ComfyUI가 삼키므로 여기서 노드 오류로 바꾼다
+        log.exception("[wakaaka] name resolution failed for text node %s", nid)
+        inputs["refs"] = error_value(f"내부 오류: {type(e).__name__}: {e}")
+
+
+def _scalar(v):
+    """ComfyUI는 검증하면서 입력 값을 선언한 형으로 바꾼다(5 → 5.0, `__value__` 풀기). 그 전후에 같은 글자가 되게 한다."""
+    if isinstance(v, dict) and "__value__" in v:
+        v = v["__value__"]
+    if isinstance(v, bool) or v is None or isinstance(v, str):
+        return v
+    if isinstance(v, int):
+        return str(v)
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() else repr(v)
+    return v
+
+
+def link_key(prompt, nid):
+    """링크 입력 노드의 "같은 입력" 열쇠: 이 노드와 위쪽 노드들의 종류와 입력(고정한 뒤의 것). 만들 수 없으면 None.
+
+    훅은 큐에 들어온 prompt로, 실행 함수는 hidden `PROMPT`로 같은 값을 얻는다. ComfyUI 캐시 열쇠와 같은 것을 본다
+    (위쪽 노드의 IS_CHANGED는 빼고: 그것이 바뀌면 이 노드가 다시 실행되어 새 값을 기억한다).
+    """
+    if not isinstance(prompt, dict):
+        return None
+    seen, todo = {}, [str(nid)]
+    while todo:
+        n = todo.pop()
+        if n in seen:
+            continue
+        node = prompt.get(n)
+        inputs = node.get("inputs") if isinstance(node, dict) else None
+        if not isinstance(inputs, dict):
+            return None
+        seen[n] = [node.get("class_type"), {k: v if is_link(v) else _scalar(v) for k, v in inputs.items()}]
+        todo.extend(v[0] for v in inputs.values() if is_link(v))
+    try:
+        raw = json.dumps([str(nid), seen], sort_keys=True, ensure_ascii=False)
+    except (TypeError, ValueError):
+        return None
+    return hashlib.sha256(raw.encode("utf-8", "surrogatepass")).hexdigest()
+
+
+def remember(published, prompt, nid, event, names, text, value, source):
+    """실행할 때 채운 값을 기억한다(publish, publish_text가 부른다)."""
+    key = link_key(prompt, nid) if published is not None else None
+    if key is not None:
+        published.put(key, (event, names, text, value, source))
+
+
+def republish(prompt, nid, published, workflow, send, sid):
+    """같은 입력으로 실행 때 채운 값이 있으면 PNG 워크플로와 화면에 다시 써 넣는다."""
+    key = link_key(prompt, nid)
+    hit = published.get(key) if key is not None else None
+    if hit is None:
+        return False
+    event, names, text, value, source = hit
+    if isinstance(workflow, dict):
+        set_widgets(workflow, nid, text, value, TEXT_TYPES if event == TEXT_EVENT else NODE_TYPE, names)
+    if send is not None:
+        send(event, {"node": str(nid), names[0]: text, names[1]: value, "source": source}, sid)
+    return True
+
+
+def _text_node(nid, inputs, fill_text, workflow, send, sid, run_token, resolve_refs=None):
+    """채웠으면(또는 오류를 적었으면) False, 링크 입력이라 실행할 때 채울 노드면 True."""
+    if any(is_link(inputs.get(k)) for k in TEXT_INPUTS):
+        pin_text(nid, inputs, resolve_refs)
+        return True
     try:
         r = fill_text(inputs.get("text"), inputs.get("seed"), inputs.get("refs", ""))
     except FillError as e:
         inputs["refs"] = error_value(str(e))
-        return
+        return False
     except Exception as e:  # 훅의 예외는 ComfyUI가 삼키므로 여기서 노드 오류로 바꾼다
         log.exception("[wakaaka] fill failed for text node %s", nid)
         inputs["refs"] = error_value(f"내부 오류: {type(e).__name__}: {e}")
-        return
+        return False
     publish_text(nid, r, inputs, workflow, send, sid, run_token)
+    return False
 
 
-def publish_text(nid, r, inputs, workflow, send, sid, run_token):
+def publish_text(nid, r, inputs, workflow, send, sid, run_token, published=None, prompt=None):
+    """published와 prompt를 주면(실행할 때 채우는 경우) 같은 입력을 다시 볼 때 쓰도록 기억한다."""
     value = dump_refs_value(r.refs, r.lock)
+    remember(published, prompt, nid, TEXT_EVENT, ("result", "refs"), r.text, value, r.source)
     if inputs is not None:
         inputs["result"] = r.text
         inputs["refs"] = dump_refs_value(r.refs, r.lock, run=run_token)
@@ -95,8 +206,10 @@ def publish_text(nid, r, inputs, workflow, send, sid, run_token):
         send(TEXT_EVENT, {"node": str(nid), "result": r.text, "refs": value, "source": r.source}, sid)
 
 
-def publish(nid, r, inputs, workflow, send, sid, run_token):
+def publish(nid, r, inputs, workflow, send, sid, run_token, published=None, prompt=None):
+    """published와 prompt를 주면(실행할 때 채우는 경우) 같은 입력을 다시 볼 때 쓰도록 기억한다."""
     value = dump_lock_value(r.lock, r.version)
+    remember(published, prompt, nid, EVENT, ("text", "lock"), r.text, value, r.source)
     if inputs is not None:
         inputs["text"] = r.text
         inputs["lock"] = dump_lock_value(r.lock, r.version, run=run_token)

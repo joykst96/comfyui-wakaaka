@@ -298,8 +298,11 @@ class HookAndNode(Base):
         hook.on_prompt(p, None, None, "tok", lambda t, s, r: self.fill(t, s, r))
         self.assertIn("찾을 수 없음", json.loads(p["prompt"]["5"]["inputs"]["refs"])["error"])
         p = self.prompt({"text": ["9", 0], "seed": 1})
+        before = json.dumps(p["extra_data"])
         hook.on_prompt(p, None, None, "tok", lambda *a: self.fail("링크면 훅이 채우지 않는다"))
-        self.assertNotIn("refs", p["prompt"]["5"]["inputs"])
+        # 전개하지 않고 실행 입력만 고정한다(결과 칸은 비우고 refs는 이름 표만). 워크플로는 그대로다. 자세한 것은 test_same_input.py
+        self.assertEqual(p["prompt"]["5"]["inputs"], {"text": ["9", 0], "seed": 1, "result": "", "refs": T.dump_refs_value({}, {})})
+        self.assertEqual(json.dumps(p["extra_data"]), before)
 
     def test_node_run(self):
         sent = []
@@ -377,7 +380,8 @@ class Simple(Base):
             inputs = {"text": "x", "seed": 1, "refs": ""} | {k: ["9", 0]}
             p = {"prompt": {"8": {"class_type": "WakaakaTextSimple", "inputs": inputs}}}
             hook.on_prompt(p, None, None, "tok", lambda *a: self.fail("링크면 훅이 채우지 않는다"))
-            self.assertNotIn("result", p["prompt"]["8"]["inputs"])
+            self.assertEqual(p["prompt"]["8"]["inputs"]["result"], "")  # 전개하지 않는다. 실행 입력만 고정한다
+            self.assertNotIn("run", p["prompt"]["8"]["inputs"]["refs"] if k != "refs" else "")
 
     def test_subgraph(self):
         wf = {
@@ -421,7 +425,7 @@ class Simple(Base):
             n = WakaakaTextSimple()
             self.assertEqual(n.run("x", 0, "kept", json.dumps({"refs": {}, "lock": {}, "run": RUN_TOKEN})), ("kept",))
             self.assertEqual(WakaakaTextSimple.IS_CHANGED(refs=json.dumps({"run": RUN_TOKEN})), "")
-            self.assertNotEqual(WakaakaTextSimple.IS_CHANGED(refs=""), WakaakaTextSimple.IS_CHANGED(refs=""))  # NaN
+            self.assertEqual(WakaakaTextSimple.IS_CHANGED(refs=""), "")  # 실행할 때 채우는 노드도 매번 실행하지 않는다(전에는 NaN)
             with self.assertRaises(RuntimeError):
                 n.run("x", 0, "", json.dumps({"error": "문법 오류"}))
             wf = {"nodes": [{"id": 3, "type": "WakaakaTextSimple", "widgets_values": ["", 0, "fixed", "", ""]}]}

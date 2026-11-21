@@ -36,7 +36,7 @@ New-Item -ItemType Junction -Path <ComfyUI>\custom_nodes\comfyui-wakaaka -Target
 |---|---|
 | `wildcard` | 와일드카드 ID(12자). 웹 주소(`…/w/<ID>`)를 붙여 넣어도 된다. 아래 정보 줄에 "이름 · 소유자 · v번호" |
 | `seed` | 표준 seed 위젯(실행 후 고정/증가/무작위) |
-| `follow_latest` | 켜짐(기본): 큐에 넣을 때마다 최신 버전으로. 꺼짐: 지난번 lock 그대로(재현) |
+| `follow_latest` | 켜짐(기본): 큐에 넣을 때 최신 버전으로(seed와 입력이 그대로면 다시 받지 않는다, 아래 "같은 입력이면 다시 받지 않는다"). 꺼짐: 지난번 lock 그대로(재현) |
 | `text` | 읽기 전용. 큐에 넣을 때 전개 결과가 채워진다 |
 | `lock` | 숨김. 정보 줄에 "v12에 고정 · 하위 3개"처럼 보인다 |
 
@@ -55,7 +55,7 @@ New-Item -ItemType Junction -Path <ComfyUI>\custom_nodes\comfyui-wakaaka -Target
 
 - **자동완성**: 칸 맨 앞·쉼표 뒤·선택지 `{` `|` 뒤에서 태그를 영문이나 한국어로 찾는다(`long h`, `긴 머리`). 고르면 밑줄은 공백, 괄호는 `\(` `\)`로 넣는다. 닫히지 않은 `${` 뒤에서는 설정한 유저의 와일드카드를 찾고, 고르면 `${이름}`을 넣고 `refs`에 ID를 적는다. ↑↓로 고르고 Enter·Tab으로 넣고 Esc로 닫는다. 캔버스 렌더링과 새 노드 렌더링(Vue) 모두에서 된다.
 - **이름과 ID**: 칸에는 `${이름}`이 보이고 `refs`에 ID가 남는다. 손으로 친 이름은 큐에 넣을 때 유저 목록에서 찾는다(노드 아래 정보 줄에 "ID를 찾을 이름"으로 보인다). PNG에 이름과 ID가 같이 남으므로, 이름이 바뀌거나 유저 아이디 설정이 다른 PC에서도 ID로 전개한다. `${w:ID}`를 직접 써도 된다.
-- **전개**: 항상 노드에서, 참조한 와일드카드의 최신 버전으로 한다(모드 설정과 상관없음). 서버에 연결할 수 없으면 캐시로 전개한다. `${X}` 하나뿐인 텍스트도 같은 seed의 Wakaaka Wildcard(ID X)와 결과가 다르다(텍스트가 한 단계 위의 문서로 전개되기 때문, 설계 8절). 웹 미리보기와 같은 결과가 필요하면 Wakaaka Wildcard를 쓴다.
+- **전개**: 항상 노드에서, 참조한 와일드카드의 최신 버전으로 한다(모드 설정과 상관없음). seed와 텍스트가 그대로면 다시 받지 않는다(아래 "같은 입력이면 다시 받지 않는다"). 서버에 연결할 수 없으면 캐시로 전개한다. `${X}` 하나뿐인 텍스트도 같은 seed의 Wakaaka Wildcard(ID X)와 결과가 다르다(텍스트가 한 단계 위의 문서로 전개되기 때문, 설계 8절). 웹 미리보기와 같은 결과가 필요하면 Wakaaka Wildcard를 쓴다.
 - **띄어쓰기 다듬기**: 텍스트에 펼 것(참조 `${…}`나 선택지 `{…}`)이 하나라도 있으면 전개 결과 전체를 줄마다 다듬는다. 없으면 친 대로 나간다(빈 조각과 맨 앞뒤 쉼표만 지운다). 스페이스·탭이 이어진 것은 한 칸, 쉼표 앞 공백은 지우고 쉼표 뒤는 한 칸(줄 끝 제외), 줄 앞뒤 공백은 지운다(`a ,b  c` → `a, b c`). 줄바꿈과 빈 줄, 전각 쉼표·전각 공백은 그대로다. 두 텍스트 노드에만 있는 규칙이라 Wakaaka Wildcard와 웹 미리보기의 결과는 다듬지 않는다(설계 8절 "결과 다듬기").
 - 문법 오류, 찾을 수 없는 이름(모두 적는다), 받을 수 없는 와일드카드는 노드 오류로 낸다. 옛 결과가 조용히 나가지 않는다.
 
@@ -66,6 +66,14 @@ New-Item -ItemType Junction -Path <ComfyUI>\custom_nodes\comfyui-wakaaka -Target
 큐에 넣을 때 노드가 text와 lock을 채워 실행 입력과 PNG 워크플로에 써 넣는다. 그래서 모든 이미지에 그때의 결과와 lock이 남는다. 옛 이미지를 다시 만들려면 PNG를 불러와 `follow_latest`를 끄고 큐에 넣는다.
 
 `wildcard`나 `seed`를 다른 노드에서 링크로 받으면 큐에 넣을 때 값을 알 수 없어 실행할 때 채운다. 이때도 PNG 워크플로에는 남지만, 화면의 text는 실행이 끝난 뒤에 바뀐다.
+
+### 같은 입력이면 다시 받지 않는다
+
+세 노드 모두, seed와 입력(와일드카드 ID나 텍스트)이 그대로면 서버를 부르지 않고 앞의 결과를 다시 쓴다. 뒤의 프롬프트 인코딩과 샘플링도 ComfyUI 캐시에서 나온다. seed를 Seed 노드 같은 다른 노드에서 링크로 받아도 같다.
+
+- **웹에서 고친 와일드카드는 seed나 입력이 바뀔 때 반영된다.** seed가 무작위·증가이면 큐마다 최신을 받는다. 같은 seed로 고친 결과를 보려면 seed나 텍스트를 바꾸거나 ComfyUI를 다시 띄운다.
+- 앞의 결과는 ComfyUI가 켜져 있는 동안 메모리에 최근 256개까지 둔다. 서버에 연결하지 못해 캐시로 전개한 결과는 두지 않으므로, 서버가 돌아오면 최신을 받는다.
+- 서버 주소·유저 아이디·전개 모드 설정을 바꾸면 한 번 다시 전개한다.
 
 ## 설정 (ComfyUI 설정 → Wakaaka)
 
@@ -107,8 +115,9 @@ New-Item -ItemType Junction -Path <ComfyUI>\custom_nodes\comfyui-wakaaka -Target
 ## 한계
 
 - **`--multi-user`**: 자동완성(`${` 후보)은 요청한 사용자의 `Wakaaka.UserId`를 보지만, 큐에 넣을 때의 훅은 누가 넣었는지 몰라 `default` 사용자의 설정을 본다. 팝업으로 고른 이름은 `refs`에 ID가 있어 상관없지만, 손으로 친 이름은 `default` 사용자의 유저 아이디로 찾는다.
-- **큐에 넣을 때 화면이 멈출 수 있다**: 훅은 ComfyUI 이벤트 루프 안에서 동기로 돈다. Wakaaka Text(Simple도 같다) 하나를 큐에 넣을 때 부르는 것은 참조한 와일드카드마다 묶음 1번(최신으로 전개하므로 캐시가 있어도 부른다)과, `refs`에 ID가 없는 이름이 있을 때만 유저 목록 1번(60초 메모리 캐시)이다(`tests/test_text.py` RequestCount). 요청마다 타임아웃은 3초다. 서버가 느리게라도 답하면 참조 수만큼 기다리고, 연결이 안 되면 첫 실패 뒤 10초 동안 그 서버를 부르지 않으므로 한 번(최대 3초)만 기다린 뒤 캐시로 전개한다.
-- Wakaaka Wildcard의 로컬 모드도 큐마다 `/meta`와 `/bundle`을 부른다(서버 모드는 `/meta`와 `/resolve`).
+- **큐에 넣을 때 화면이 멈출 수 있다**: 훅은 ComfyUI 이벤트 루프 안에서 동기로 돈다. Wakaaka Text(Simple도 같다) 하나를 큐에 넣을 때 부르는 것은 참조한 와일드카드마다 묶음 1번(최신으로 전개하므로 캐시가 있어도 부른다. seed와 텍스트가 앞의 큐와 같으면 부르지 않는다)과, `refs`에 ID가 없는 이름이 있을 때만 유저 목록 1번(60초 메모리 캐시)이다(`tests/test_text.py` RequestCount, `tests/test_same_input.py`). 요청마다 타임아웃은 3초다. 서버가 느리게라도 답하면 참조 수만큼 기다리고, 연결이 안 되면 첫 실패 뒤 10초 동안 그 서버를 부르지 않으므로 한 번(최대 3초)만 기다린 뒤 캐시로 전개한다.
+- Wakaaka Wildcard의 로컬 모드도 seed나 ID가 바뀐 큐마다 `/meta`와 `/bundle`을 부른다(서버 모드는 `/meta`와 `/resolve`).
+- **같은 입력의 기억은 사용자를 가리지 않는다**: ComfyUI 프로세스에 하나다(`--multi-user`에서도). 위쪽 노드가 입력이 같은데도 다른 값을 내는 노드라면(ComfyUI에 바뀌었다고 알리지 않는 무작위 노드) ComfyUI 캐시와 마찬가지로 앞의 결과가 쓰인다.
 
 ## 구조
 
@@ -116,8 +125,9 @@ New-Item -ItemType Junction -Path <ComfyUI>\custom_nodes\comfyui-wakaaka -Target
 |---|---|
 | `__init__.py` | ComfyUI에 붙이는 곳: on-prompt 훅, `/wakaaka/meta`·`/wakaaka/tags/*` 경로, 노드 등록, 캐시·태그 인덱스 위치 |
 | `wakaaka_node/node.py` | 노드 정의와 실행 |
-| `wakaaka_node/hook.py` | 큐에 넣을 때 prompt·PNG 워크플로·화면에 text와 lock을 쓴다 |
+| `wakaaka_node/hook.py` | 큐에 넣을 때 prompt·PNG 워크플로·화면에 text와 lock을 쓴다. 링크 입력 노드는 실행 입력을 고정하고, 실행 때 채운 값을 다시 써 넣는다 |
 | `wakaaka_node/fill.py` | 모드별로 노드 하나를 채운다(서버, 로컬, 캐시) |
+| `wakaaka_node/memo.py` | 같은 입력의 결과를 메모리에 두는 작은 기억(최근 256개) |
 | `wakaaka_node/client.py` | 서버 API 호출 |
 | `wakaaka_node/expander.py` | 전개기(와카아카 `docs/SPEC.md`). TS 전개기와 글자 단위로 같은 결과 |
 | `wakaaka_node/jcs.py`, `bundle.py`, `cache.py` | 내용 해시, 묶음 검증, 캐시 |
@@ -142,6 +152,7 @@ python -I -m unittest discover -s tests -t .
 - `test_tags.py`: 태그 CSV 파서(두 키워드 표기), 검색 규칙, 가짜 Hugging Face로 받기·건너뛰기·교체·실패 시 유지
 - `test_tags_live.py`: 태그 검색을 실제 서버 `/api/tags/suggest`와 비교. `WAKAAKA_LIVE_URL`과 서버가 가져온 CSV(`WAKAAKA_TAGS_CSV`)를 줄 때만 돈다
 - `test_text.py`: Wakaaka Text(이름 해석, 줄 주석, 난수 경로, 묶음 엇갈림, 오프라인, 훅과 노드), Simple이 훅을 거쳐 Text와 같은 결과·기록을 내는지
+- `test_same_input.py`: 같은 입력이면 서버를 부르지 않는지(요청 수, 기억이 있을 때와 없을 때 결과가 같은지), 링크 입력 노드의 실행 입력 고정, 실행 때 채운 값을 훅이 다시 써 넣는지
 
 자동완성 순수 함수는 Node 22로 따로 검사한다(의존성 없음).
 

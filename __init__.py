@@ -13,11 +13,12 @@ from .wakaaka_node.client import ApiError, Client, NetworkError
 from .wakaaka_node.cache import Cache
 from .wakaaka_node.fill import Prefetcher, fill
 from .wakaaka_node.ids import extract_id
+from .wakaaka_node.memo import Memo
 from .wakaaka_node.tagindex import QueryError
 from .wakaaka_node import tagupdate
 from .wakaaka_node.tagupdate import TagIndex
 from .wakaaka_node.node import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS, RUN_TOKEN, WakaakaText, WakaakaWildcard
-from .wakaaka_node.text import fill_text
+from .wakaaka_node.text import fill_text, resolve_refs
 from .wakaaka_node.userlist import UserLists
 from .wakaaka_node import userlist
 
@@ -56,8 +57,13 @@ TAGS = TagIndex(os.path.join(_data_root(), "tags"))
 tagupdate.on_load(TAGS, _settings())
 
 
+# 같은 입력이면 다시 받지 않는다(DESIGN 8절): 전개한 결과의 기억과, 실행할 때 채워 화면·PNG에 쓴 값의 기억
+MEMO = Memo()
+PUBLISHED = Memo()
+
+
 def _fill_node(wildcard, seed, follow_latest, lock):
-    return fill(wildcard, seed, follow_latest, lock, _settings(), cache=CACHE, prefetch=PREFETCH)
+    return fill(wildcard, seed, follow_latest, lock, _settings(), cache=CACHE, prefetch=PREFETCH, memo=MEMO)
 
 
 def _send(event, data, sid):
@@ -69,17 +75,29 @@ USERS = UserLists()
 
 
 def _fill_text(text, seed, refs):
-    return fill_text(text, seed, refs, _settings(), cache=CACHE, userlists=USERS)
+    return fill_text(text, seed, refs, _settings(), cache=CACHE, userlists=USERS, memo=MEMO)
+
+
+def _resolve_refs(text, refs):
+    return resolve_refs(text, refs, _settings(), userlists=USERS)
+
+
+def _fingerprint():
+    s = _settings()
+    return f"{s.mode}|{s.url}|{s.user}"
 
 
 def _on_prompt(json_data):
-    return hook.on_prompt(json_data, _fill_node, _send, RUN_TOKEN, _fill_text)
+    return hook.on_prompt(json_data, _fill_node, _send, RUN_TOKEN, _fill_text, _resolve_refs, PUBLISHED)
 
 
 WakaakaWildcard.fill_node = staticmethod(_fill_node)
 WakaakaWildcard.send = staticmethod(_send)
 WakaakaText.fill_text = staticmethod(_fill_text)
 WakaakaText.send = staticmethod(_send)
+for _cls in (WakaakaWildcard, WakaakaText):
+    _cls.fingerprint = staticmethod(_fingerprint)
+    _cls.published = PUBLISHED
 PromptServer.instance.add_on_prompt_handler(_on_prompt)
 
 
