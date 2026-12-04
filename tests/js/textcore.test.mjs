@@ -388,3 +388,32 @@ describe("completionFor: 종류별 켜고 끄기 (DESIGN 8절 \"켜고 끄기\")
     assert.equal(kindEnabled("other"), false);
   });
 });
+
+import { enabledKinds } from "../../web/lib/textcore.js";
+
+describe("enabledKinds: 설정 → 칸별 켜진 종류 (DESIGN 8절 \"다른 노드의 텍스트 칸\")", () => {
+  test("우리 노드: otherNodes와 무관하게 tag·wildcard 그대로(기본 켜짐)", () => {
+    for (const otherNodes of [undefined, true, false]) {
+      assert.deepEqual(enabledKinds({ otherNodes }), { tag: true, wildcard: true });
+      assert.deepEqual(enabledKinds({ tag: false, otherNodes }), { tag: false, wildcard: true });
+      assert.deepEqual(enabledKinds({ wildcard: false, otherNodes }), { tag: true, wildcard: false });
+    }
+    assert.deepEqual(enabledKinds(undefined), { tag: true, wildcard: true });
+    assert.deepEqual(enabledKinds({ tag: "x", wildcard: null }), { tag: true, wildcard: true }); // 틀린 값은 기본값
+  });
+  test("다른 노드: 기본 꺼짐, tag와 otherNodes가 둘 다 켜져야 태그만", () => {
+    assert.deepEqual(enabledKinds({}, true), { tag: false, wildcard: false });
+    assert.deepEqual(enabledKinds({ otherNodes: true }, true), { tag: true, wildcard: false });
+    assert.deepEqual(enabledKinds({ otherNodes: true, wildcard: true }, true), { tag: true, wildcard: false });
+    assert.deepEqual(enabledKinds({ otherNodes: true, tag: false }, true), { tag: false, wildcard: false });
+    assert.deepEqual(enabledKinds({ otherNodes: "true" }, true), { tag: false, wildcard: false }); // 틀린 값은 기본값(꺼짐)
+  });
+  test("다른 노드에서는 ${ 자리에 아무것도 뜨지 않고 태그 자리는 그대로", () => {
+    const en = enabledKinds({ otherNodes: true }, true);
+    const at = (s) => completionFor(s.replace("|^", ""), s.indexOf("|^"), en);
+    assert.equal(at("1girl, ${가족|^"), null);
+    assert.equal(at("${long h|^"), null);
+    assert.deepEqual(at("1girl, long h|^"), completionAt("1girl, long h", 13));
+    assert.equal(at("{a|bl|^").inChoice, true);
+  });
+});

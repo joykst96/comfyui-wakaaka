@@ -3,6 +3,7 @@
 // - result는 읽기 전용, refs는 숨김, 노드 아래 정보 줄에 참조한 이름과 아직 ID를 모르는 이름.
 // - 훅이 보낸 값(wakaaka.text)을 위젯에 반영한다.
 // - Simple은 result와 refs를 둘 다 숨기고 정보 줄을 만들지 않는다. 자동완성과 refs 기록은 같다.
+// - 설정 Wakaaka.TagAutocompleteOtherNodes를 켜면 다른 노드의 텍스트 칸에도 태그 자동완성만 붙는다(DESIGN 8절 "다른 노드의 텍스트 칸").
 //
 // 캔버스 렌더링과 Vue 노드 렌더링 모두에서 동작해야 한다(NOTES 2026-11-19 단계 0). 두 방식은 textarea가 다르다.
 // - 캔버스: 위젯의 element가 그 textarea다.
@@ -20,12 +21,16 @@ const CATEGORY_COLORS = { 0: "#5aa2ff", 1: "#ff6b6b", 3: "#c58cff", 4: "#55d17a"
 
 const widget = (node, name) => node?.widgets?.find((w) => w.name === name);
 const setting = (id, fallback) => app.extensionManager?.setting?.get(id) ?? fallback;
-/** 켜진 자동완성 종류(DESIGN 8절 "켜고 끄기"). 이벤트마다 읽으므로 설정을 바꾸면 새로 고침 없이 바로 적용된다 */
-const enabled = () => ({
-  tag: setting("Wakaaka.TagAutocomplete", true) !== false,
-  wildcard: setting("Wakaaka.WildcardAutocomplete", true) !== false,
-});
-const anyEnabled = () => { const en = enabled(); return en.tag || en.wildcard; };
+/**
+ * 켜진 자동완성 종류(DESIGN 8절 "켜고 끄기", "다른 노드의 텍스트 칸"). 이벤트마다 읽으므로 설정을 바꾸면 새로 고침 없이 바로 적용된다.
+ * other: 다른 노드의 칸이면 true. 생략하면 지금 보는 칸(S.other)
+ */
+const enabled = (other = S.other) => core.enabledKinds({
+  tag: setting("Wakaaka.TagAutocomplete", true),
+  wildcard: setting("Wakaaka.WildcardAutocomplete", true),
+  otherNodes: setting("Wakaaka.TagAutocompleteOtherNodes", false),
+}, other);
+const anyEnabled = (other = S.other) => { const en = enabled(other); return en.tag || en.wildcard; };
 const currentGraph = () => app.canvas?.graph ?? app.graph;
 
 // ---------------------------------------------------------------- textarea → 노드
@@ -45,6 +50,39 @@ function ownerOf(ta) {
     if (w && (w.element === ta || w.inputEl === ta)) return node;
   }
   return null;
+}
+
+/** 다른 노드의 칸으로 보지 않는 노드: 메모 노드(프롬프트가 아님) */
+const NOT_PROMPT = new Set(["Note", "MarkdownNote"]);
+
+/**
+ * 이 textarea가 다른 노드(우리 노드가 아님)의 편집 가능한 텍스트 칸이면 그 노드(DESIGN 8절 "다른 노드의 텍스트 칸").
+ * 읽기 전용 칸, 메모 노드, 이름이 Wakaaka로 시작하는 노드는 뺀다. 노드 밖의 textarea(설정 창 등)도 뺀다.
+ */
+function otherOwnerOf(ta) {
+  if (!(ta instanceof HTMLTextAreaElement) || ta.readOnly || ta.disabled) return null;
+  let node = null;
+  const el = ta.closest?.("[data-node-id]");
+  if (el) {
+    const name = ta.closest("[data-widget-name]")?.dataset.widgetName;
+    if (!name) return null;
+    node = currentGraph()?.getNodeById?.(Number(el.dataset.nodeId)) ?? currentGraph()?.getNodeById?.(el.dataset.nodeId);
+    if (widget(node, name)?.options?.read_only) return null;
+  } else {
+    node = (currentGraph()?._nodes ?? []).find((n) => n.widgets?.some((w) => w.element === ta || w.inputEl === ta)) ?? null;
+  }
+  const cls = String(node?.comfyClass ?? node?.type ?? "");
+  if (!node || cls.startsWith("Wakaaka") || NOT_PROMPT.has(cls)) return null;
+  return node;
+}
+
+/** 자동완성을 붙일 칸이면 {node, other}. 다른 노드의 칸은 그 설정이 켜져 있을 때만 찾는다(꺼져 있으면 노드를 훑지 않는다) */
+function targetOf(ta) {
+  const node = ownerOf(ta);
+  if (node) return { node, other: false };
+  if (!enabled(true).tag) return null;
+  const other = otherOwnerOf(ta);
+  return other ? { node: other, other: true } : null;
 }
 
 /** 실행 ID(서브그래프 안이면 "바깥:안")로 노드를 찾는다 */
@@ -68,7 +106,7 @@ function refreshInfo(node) {
   const names = core.nameRefs(widget(node, "text")?.value ?? "");
   const refs = widget(node, "refs")?.value ?? "";
   const unknown = core.unresolvedNames(names, refs);
-  const hint = enabled().wildcard ? " · ${ 를 치면 와일드카드를 찾습니다" : "";
+  const hint = enabled(false).wildcard ? " · ${ 를 치면 와일드카드를 찾습니다" : "";
   info.refs.textContent = names.length ? "참조: " + names.join(", ") : "참조 없음" + hint;
   info.refs.title = names.join("\n");
   const parts = [];
@@ -151,6 +189,7 @@ function setup(node, simple) {
 const S = {
   ta: null, // 지금 보는 textarea
   node: null,
+  other: false, // 지금 보는 칸이 다른 노드의 칸인지(태그만)
   comp: null, // core.completionFor 결과(켜진 종류만)
   items: [], // {kind:"tag", tag} | {kind:"ref", w}
   sel: 0,
@@ -371,17 +410,18 @@ function pick(it = S.items[S.sel], comp = S.comp) {
 document.addEventListener(
   "input",
   (e) => {
-    const node = ownerOf(e.target);
-    if (!node) return;
-    refreshInfoSoon(node);
+    const t = targetOf(e.target);
+    if (!t) return;
+    if (!t.other) refreshInfoSoon(t.node);
     if (S.suppress) return;
-    if (!anyEnabled()) { // 둘 다 끔: 입력에 끼어들지 않는다(다른 자동완성 확장이 그 자리를 쓴다)
+    if (!anyEnabled(t.other)) { // 둘 다 끔: 입력에 끼어들지 않는다(다른 자동완성 확장이 그 자리를 쓴다)
       if (isOpen()) close();
       return;
     }
     S.seq++; // 나간 요청의 응답은 버린다(새로 친 글자로 다시 찾는다)
     S.ta = e.target;
-    S.node = node;
+    S.node = t.node;
+    S.other = t.other;
     schedule();
   },
   true,
@@ -488,7 +528,7 @@ app.registerExtension({
     };
   },
   setup() {
-    // 설정을 바꾼 직후(wakaaka.js의 onChange): 떠 있는 목록이 꺼진 종류면 닫고, 정보 줄의 안내를 다시 쓴다
+    // 설정을 바꾼 직후(wakaaka.js의 onChange): 떠 있는 목록이 그 칸에서 꺼진 종류면 닫고, 정보 줄의 안내를 다시 쓴다
     window.addEventListener("wakaaka-autocomplete-settings", () => {
       if (isOpen() && (!S.comp || !core.kindEnabled(S.comp.kind, enabled()))) close();
       for (const node of currentGraph()?._nodes ?? []) if (node.wakaakaInfo) refreshInfo(node);

@@ -343,6 +343,18 @@ export function kindEnabled(kind, enabled = ALL_ON) {
 }
 
 /**
+ * 설정 값 → 이 칸에서 켜진 종류(DESIGN 8절 "켜고 끄기", "다른 노드의 텍스트 칸").
+ * s: {tag, wildcard, otherNodes} = Wakaaka.TagAutocomplete, Wakaaka.WildcardAutocomplete, Wakaaka.TagAutocompleteOtherNodes.
+ * tag·wildcard는 기본 켜짐(false일 때만 끔), otherNodes는 기본 꺼짐(true일 때만 켬).
+ * other: 우리 노드가 아닌 노드의 칸이면 태그만, 그것도 tag와 otherNodes가 둘 다 켜져 있을 때만.
+ */
+export function enabledKinds(s, other = false) {
+  const tag = s?.tag !== false;
+  if (other) return { tag: tag && s?.otherNodes === true, wildcard: false };
+  return { tag, wildcard: s?.wildcard !== false };
+}
+
+/**
  * 켜진 종류만 남긴 completionAt (DESIGN 8절 "켜고 끄기", 노드 규칙이라 웹 원본에는 없다).
  * 꺼진 종류의 자리면 null이다. `${` 뒤에서 와일드카드가 꺼져 있으면 태그로 바꿔 찾지 않는다(그 자리는 null).
  * 둘 다 꺼져 있으면 언제나 null.

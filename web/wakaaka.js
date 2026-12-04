@@ -205,6 +205,16 @@ app.registerExtension({
     },
     // 자동완성 켜고 끄기(DESIGN 8절 "켜고 끄기"). 바꾸면 새로 고침 없이 바로 적용된다: wakaaka_text.js가 이벤트를 받아 꺼진 종류의 목록을 닫는다.
     // 프런트 1.57은 값을 바꾼 뒤 onChange를 부르므로 그 안에서 읽으면 새 값이다.
+    // 설정 창은 같은 분류 안에서 선언의 거꾸로 보인다(1.58.5 실측). 다른 노드에도를 자동완성 (태그) 바로 아래에 보이려고 그 앞에 둔다
+    {
+      id: "Wakaaka.TagAutocompleteOtherNodes",
+      name: "자동완성 (태그) 다른 노드에도",
+      category: ["Wakaaka", "노드", "자동완성 (태그) 다른 노드에도"],
+      type: "boolean",
+      defaultValue: false, // DESIGN 8절 "다른 노드의 텍스트 칸": 기본 꺼짐
+      tooltip: "켜면 CLIP Text Encode 같은 다른 노드의 텍스트 칸에서도 태그 자동완성을 띄웁니다(와일드카드 ${ 자동완성은 Wakaaka Text에서만). 위의 자동완성 (태그)가 켜져 있을 때만 동작합니다. 다른 자동완성 확장과 같이 쓰면 끄세요. 메모 노드와 읽기 전용 칸에는 붙지 않습니다.",
+      onChange: () => window.dispatchEvent(new CustomEvent("wakaaka-autocomplete-settings")),
+    },
     {
       id: "Wakaaka.TagAutocomplete",
       name: "자동완성 (태그)",
