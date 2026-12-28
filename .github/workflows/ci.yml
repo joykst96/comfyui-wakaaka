@@ -1,0 +1,64 @@
+# 검사만 한다. Registry 배포(publish_action.yml)도 이 워크플로를 먼저 돌리고, 통과해야 올린다 (와카아카 DESIGN 8절).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+# PR은 새 push가 오면 앞의 실행을 취소한다. 배포가 부를 때는 github.workflow가 배포 워크플로 이름이라 서로 겹치지 않는다
+concurrency:
+  group: ${{ github.workflow }}-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # pyproject.toml의 requires-python 최저 버전, ComfyUI 포터블의 버전
+        python: ["3.10", "3.13"]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -I -m unittest discover -s tests -t .
+
+  # 와카아카 저장소 main과 대조한다. 여기서 실패하면 tests/conformance/SOURCE.md대로 사본을 갱신하거나 web/lib/textcore.js를 맞춘다
+  wakaaka:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: node
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: joykst96/wakaaka
+          ref: main
+          path: wakaaka
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22.24.0"
+      - name: Conformance copy matches wakaaka main
+        run: diff -r --exclude=SOURCE.md wakaaka/packages/core/conformance node/tests/conformance
+      - name: Install wakaaka dependencies
+        working-directory: wakaaka
+        run: npm ci --no-audit --no-fund
+      - name: JS tests, including the comparison with the web editor source
+        if: ${{ !cancelled() }}
+        working-directory: node
+        env:
+          WAKAAKA_REPO: ${{ github.workspace }}/wakaaka
+        run: node --test

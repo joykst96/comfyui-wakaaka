@@ -11,8 +11,14 @@ permissions:
   contents: read
 
 jobs:
+  # Same checks as every push to main. Nothing is published unless all of them pass.
+  test:
+    if: ${{ github.repository_owner == 'joykst96' }}
+    uses: ./.github/workflows/ci.yml
+
   publish-node:
     name: Publish Custom Node to registry
+    needs: test
     runs-on: ubuntu-latest
     # Forks have no registry key; skip instead of failing there.
     if: ${{ github.repository_owner == 'joykst96' }}

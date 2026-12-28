@@ -172,6 +172,8 @@ node --test
 - `tests/js/textcore.test.mjs`: 와카아카 웹 편집기 vitest에서 옮긴 사례와 여러 줄 칸 사례
 - `tests/js/webdiff.test.mjs`: 와카아카 저장소의 원본 TS와 무작위 입력으로 직접 비교. `WAKAAKA_REPO`(와카아카 저장소 경로)를 줄 때만 돈다
 
+`main` push와 PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 Python 3.10·3.13과 JS 테스트를 돌리고, 와카아카 저장소 `main`과 공통 테스트 세트·자동완성 함수를 대조한다. `pyproject.toml`의 버전을 올려 push하면 같은 검사를 통과한 뒤 Comfy Registry에 올라간다. 실제 서버와 비교하는 테스트(`test_live.py`, `test_tags_live.py`)는 CI에서 돌지 않는다.
+
 ## 라이선스
 
 [MIT](LICENSE)
