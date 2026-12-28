@@ -1,0 +1,45 @@
+{
+  "name": "length-default-limit",
+  "about": "기본 maxLength 1000000. 공백 999999자 뒤에 x가 붙으면 상한과 같아 통과하고(정리하면 x), yz가 붙으면 E_BUDGET이다.",
+  "covers": ["budget", "cleanup", "error"],
+  "bundle": {
+    "format": 1,
+    "root": "root00000000",
+    "lock": {"Wblank000000": "blank0000001", "Wten00000000": "ten000000001"},
+    "docs": {
+      "root00000000": {
+        "schema": 1,
+        "items": [
+          {
+            "id": "i001",
+            "text": "${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wten00000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       {x|yz}"
+          }
+        ]
+      },
+      "ten000000001": {
+        "schema": 1,
+        "items": [
+          {
+            "id": "t001",
+            "text": "${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}${w:Wblank000000}"
+          }
+        ]
+      },
+      "blank0000001": {
+        "schema": 1,
+        "items": [
+          {
+            "id": "b001",
+            "text": "                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        "
+          }
+        ]
+      }
+    }
+  },
+  "runs": [
+    {"seed": "0", "text": "x"},
+    {"seed": "1", "error": "E_BUDGET"},
+    {"seed": "2", "error": "E_BUDGET"},
+    {"seed": "3", "error": "E_BUDGET"}
+  ]
+}

@@ -218,7 +218,7 @@ def weighted_sample(rng, weights, k):
 
 _B62 = re.compile(r"[0-9A-Za-z]+")
 _ID12 = re.compile(r"[0-9A-Za-z]{12}")
-DEFAULT_LIMITS = {"maxDepth": 16, "maxExpansions": 10000}
+DEFAULT_LIMITS = {"maxDepth": 16, "maxExpansions": 10000, "maxEntries": 500000, "maxLength": 1000000}
 
 
 def _int(v, lo, hi):
@@ -363,12 +363,25 @@ class Expander:
         if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= M64:
             raise SpecError("E_SEED")
         self.budget = self.limits["maxExpansions"]
+        self.entries = self.limits["maxEntries"]
+        self.length = self.limits["maxLength"]
         return cleanup(self._doc(self.root, seed))
 
     def _spend(self):
         self.budget -= 1
         if self.budget < 0:
             raise SpecError("E_BUDGET")
+
+    def _spend_entries(self, n):
+        self.entries -= n
+        if self.entries < 0:
+            raise SpecError("E_BUDGET")
+
+    def _spend_length(self, s):
+        self.length -= len(s)
+        if self.length < 0:
+            raise SpecError("E_BUDGET")
+        return s
 
     def _pool(self, h, prefix, out):
         for it in self.docs[h]["items"]:
@@ -377,6 +390,7 @@ class Expander:
                 self._spend()
                 self._pool(self._resolve(it["ref"]), key, out)
             else:
+                self._spend_entries(1)
                 out.append((key, h, it))
         return out
 
@@ -396,6 +410,8 @@ class Expander:
             key, src, it = cands[i]
             s = self._item(src, it, H(c, ["item:" + x for x in key]))
             if s != "":
+                if parts:
+                    self._spend_length(doc["sep"])
                 parts.append(s)
         return doc["sep"].join(parts)
 
@@ -410,12 +426,13 @@ class Expander:
         out = []
         for node in nodes:
             if isinstance(node, str):
-                out.append(node)
+                out.append(self._spend_length(node))
             elif "ref" in node:
                 c = derive(t, "pos:%d" % pos[id(node)])
                 out.append(self._doc(self._resolve((node["ref"], node["id"])), c))
             else:
                 alts = node["choice"]
+                self._spend_entries(len(alts))
                 rng = SplitMix64(derive(t, "pos:%d" % pos[id(node)]))
                 # SPEC 4.2 선택지 뽑기: 보기 가중치로 6.4절 추출 1번. 안 적은 보기는 1(모두 1이면 bounded(보기 수)와 같다)
                 a = weighted_sample(rng, node.get("w", [1] * len(alts)), 1)[0]

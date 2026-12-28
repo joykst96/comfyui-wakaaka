@@ -11,7 +11,7 @@ MAX_NESTING = 64
 MAX_WEIGHT = 1_000_000
 MAX_ITEMS = 5000
 BLANK = " \t\n\r"  # SPEC 1절 "공백"
-DEFAULT_LIMITS = {"maxDepth": 16, "maxExpansions": 10000}
+DEFAULT_LIMITS = {"maxDepth": 16, "maxExpansions": 10000, "maxEntries": 500000, "maxLength": 1000000}  # SPEC 5절
 M64 = (1 << 64) - 1
 
 _ID12 = re.compile(r"[0-9A-Za-z]{12}")
@@ -241,8 +241,46 @@ class SplitMix64:
                 return x % n
 
 
+_TREE_FROM = 16  # 이보다 많이 뽑으면 누적합 트리를 쓴다
+
+
 def sample(rng, weights, k):
     """6.4절 가중치 비복원 추출. 뽑힌 인덱스를 뽑힌 순서로."""
+    if min(k, len(weights)) > _TREE_FROM:
+        return _sample_tree(rng, weights, k)
+    return _sample_scan(rng, weights, k)
+
+
+def _sample_tree(rng, weights, k):
+    """_sample_scan과 결과가 같다. 그쪽은 뽑을 때마다 후보를 훑어서 모두 뽑는 큰 문서에서 후보 수의 제곱만큼 걸린다."""
+    n = len(weights)
+    tree = [0, *weights]  # 펜윅 트리: tree[i]는 i에서 끝나는 lowbit(i)개의 합
+    for i in range(1, n + 1):
+        up = i + (i & -i)
+        if up <= n:
+            tree[up] += tree[i]
+    total = sum(weights)
+    top = 1 << (n.bit_length() - 1)
+    picks = []
+    for _ in range(min(k, n)):
+        r = rng.bounded(total)
+        i, step = 0, top
+        while step:  # 앞에서부터의 합이 r보다 커지는 첫 후보
+            if i + step <= n and tree[i + step] <= r:
+                i += step
+                r -= tree[i]
+            step >>= 1
+        picks.append(i)
+        w = weights[i]
+        total -= w
+        j = i + 1
+        while j <= n:
+            tree[j] -= w
+            j += j & -j
+    return picks
+
+
+def _sample_scan(rng, weights, k):
     rest = list(range(len(weights)))
     total = sum(weights)
     picks = []
@@ -404,32 +442,43 @@ class Expander:
                 stack.append((nxt, None))
         if height[self.root] > self.limits["maxDepth"]:
             raise ExpandError("E_DEPTH")
-        for h in self.docs:
-            self.pools[h] = self._pool(h)
 
     def _wildcard_of(self, h):
         return next((k for k, v in self.lock.items() if v == h), None)
 
     def _pool(self, h):
-        """(정렬한 후보 [(key, 문서, 항목)], 가중치, spread 펼치기 횟수). seed와 무관해서 한 번만 만든다."""
+        """(정렬한 후보 [(key, 문서, 항목)], 가중치, spread 펼치기 횟수, 가중치 0도 센 후보 수).
+
+        seed와 무관해서 처음 전개할 때 한 번만 만든다. spread가 겹겹이 불어나는 묶음은 목록을 만드는 일부터 끝나지 않으므로,
+        남은 상한을 넘는 순간 멈춘다(어차피 이번 전개는 E_BUDGET이다). 그때는 저장하지 않는다: 전개되지 않는 seed에서는 오류가 아니다.
+        """
+        if h in self.pools:
+            return self.pools[h]
         entries, spreads = [], 0
         todo = [(h, ())]
-        while todo:  # 문서 순서대로 펼친다(순서는 정렬하므로 결과와 무관)
-            dh, prefix = todo.pop(0)
+        while todo:  # 펼치는 순서는 정렬하므로 결과와 무관
+            dh, prefix = todo.pop()
             for it in self.docs[dh].items:
                 key = prefix + (it.id,)
                 if it.spread:
                     spreads += 1
+                    if spreads > self.budget:
+                        raise ExpandError("E_BUDGET")
                     todo.append((self.target(it.target), key))
                 else:
                     entries.append((key, dh, it))
+                    if len(entries) > self.entries:
+                        raise ExpandError("E_BUDGET")
         cands = sorted((e for e in entries if e[2].w > 0), key=lambda e: e[0])
-        return cands, [e[2].w for e in cands], spreads
+        self.pools[h] = pool = cands, [e[2].w for e in cands], spreads, len(entries)
+        return pool
 
     def expand(self, seed):
         if type(seed) is not int or not 0 <= seed <= M64:
             raise ExpandError("E_SEED")
         self.budget = self.limits["maxExpansions"]
+        self.entries = self.limits["maxEntries"]
+        self.length = self.limits["maxLength"]
         return cleanup(self._doc(self.root, seed))
 
     def _spend(self, n=1):
@@ -437,12 +486,24 @@ class Expander:
         if self.budget < 0:
             raise ExpandError("E_BUDGET")
 
+    def _spend_entries(self, n):
+        self.entries -= n
+        if self.entries < 0:
+            raise ExpandError("E_BUDGET")
+
+    def _spend_length(self, s):
+        """붙이기 전에 센다. 한 번 붙인 글자는 정리 전 결과에 그대로 남으므로 합계가 그 길이다."""
+        self.length -= len(s)
+        if self.length < 0:
+            raise ExpandError("E_BUDGET")
+
     def _doc(self, h, c):
         self._spend()
         doc = self.docs[h]
-        cands, weights, spreads = self.pools[h]
+        cands, weights, spreads, count = self._pool(h)
         if spreads:
             self._spend(spreads)  # 결과는 총량만 본다(넘으면 오류). 펼칠 때마다 쓰는 것과 같다
+        self._spend_entries(count)
         rng = SplitMix64(derive(c, "select"))
         k = doc.min + rng.bounded(doc.max - doc.min + 1)
         parts = []
@@ -456,6 +517,8 @@ class Expander:
             else:
                 s = self._render(it.ast, t)
             if s != "":
+                if parts:
+                    self._spend_length(doc.sep)
                 parts.append(s)
         return doc.sep.join(parts)
 
@@ -467,10 +530,12 @@ class Expander:
             if node is None:
                 stack.pop()
             elif type(node) is str:
+                self._spend_length(node)
                 out.append(node)
             elif type(node) is Ref:
                 out.append(self._doc(self.target(node.id), derive(t, "pos:%d" % node.pos)))
             else:
+                self._spend_entries(len(node.alts))
                 rng = SplitMix64(derive(t, "pos:%d" % node.pos))
                 stack.append(iter(node.alts[sample(rng, node.weights, 1)[0]]))
         return "".join(out)

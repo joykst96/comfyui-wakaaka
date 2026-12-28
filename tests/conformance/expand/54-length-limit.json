@@ -1,0 +1,54 @@
+{
+  "name": "length-limit",
+  "about": "maxLength 5. 코드 포인트로 센다(이모지 하나는 1). 구분자도 세지만 빈 결과 옆에는 붙지 않는다. 쉼표 정리 전의 길이라 ' , , ,'(6자)는 정리하면 빈 문자열이어도 E_BUDGET이다.",
+  "covers": ["budget", "limits", "sep", "cleanup", "unicode", "empty", "error"],
+  "limits": {"maxLength": 5},
+  "bundle": {
+    "format": 1,
+    "root": "root00000000",
+    "lock": {"Wpair0000000": "pair00000001"},
+    "docs": {
+      "root00000000": {
+        "schema": 1,
+        "items": [
+          {"id": "i001", "text": "ab😀😀😀"},
+          {"id": "i002", "text": "abcdef"},
+          {"id": "i003", "text": " , , ,"},
+          {"id": "i004", "ref": {"wildcard": "Wpair0000000"}, "w": 4}
+        ]
+      },
+      "pair00000001": {
+        "schema": 1,
+        "select": {"count": [2, 2], "sep": "--"},
+        "items": [
+          {"id": "p001", "text": "aa"},
+          {"id": "p002", "text": "bb"},
+          {"id": "p003", "text": ""},
+          {"id": "p004", "text": "c"}
+        ]
+      }
+    }
+  },
+  "runs": [
+    {"seed": "0", "text": "c"},
+    {"seed": "1", "error": "E_BUDGET"},
+    {"seed": "2", "error": "E_BUDGET"},
+    {"seed": "3", "text": "aa"},
+    {"seed": "4", "text": "c--aa"},
+    {"seed": "5", "text": "aa"},
+    {"seed": "6", "text": "bb"},
+    {"seed": "7", "text": "ab😀😀😀"},
+    {"seed": "8", "error": "E_BUDGET"},
+    {"seed": "9", "text": "ab😀😀😀"},
+    {"seed": "10", "error": "E_BUDGET"},
+    {"seed": "11", "text": "c--aa"},
+    {"seed": "12", "error": "E_BUDGET"},
+    {"seed": "13", "error": "E_BUDGET"},
+    {"seed": "14", "text": "bb--c"},
+    {"seed": "15", "error": "E_BUDGET"},
+    {"seed": "16", "error": "E_BUDGET"},
+    {"seed": "17", "error": "E_BUDGET"},
+    {"seed": "18", "error": "E_BUDGET"},
+    {"seed": "19", "text": "c--aa"}
+  ]
+}

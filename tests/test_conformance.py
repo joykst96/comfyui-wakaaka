@@ -225,7 +225,7 @@ class Expand(unittest.TestCase):
                     exp = {k: r[k] for k in ("text", "error") if k in r}
                     self.assertEqual(run(case["bundle"], case.get("limits"), int(r["seed"])), exp)
                 runs += 1
-        self.assertGreaterEqual(runs, 272)
+        self.assertGreaterEqual(runs, 312)
 
     def test_properties(self):
         n = 0
@@ -239,7 +239,8 @@ class Expand(unittest.TestCase):
                 seed = int(r["seed"])
                 for i, vb in enumerate(variants):
                     self.assertEqual(run(vb, lim, seed), {"text": r["text"]}, f"{fn} seed={seed} variant {i}")
-                self.assertEqual(traced(marked, lim, seed), traced(case["bundle"], lim, seed), f"{fn} seed={seed} marked")
+                nolen = dict(lim or {}, maxLength=1 << 60)  # 글자 수 상한은 텍스트에 달려 있으므로 끄고 견준다
+                self.assertEqual(traced(marked, nolen, seed), traced(case["bundle"], nolen, seed), f"{fn} seed={seed} marked")
                 for name, vb in (("without-comments", without_comments(case["bundle"])), ("with-comment", with_comment(case["bundle"]))):
                     self.assertEqual(run(vb, lim, seed), {"text": r["text"]}, f"{fn} seed={seed} {name}")
                     self.assertEqual(traced(vb, lim, seed), traced(case["bundle"], lim, seed), f"{fn} seed={seed} {name} trace")
@@ -258,6 +259,52 @@ class Expand(unittest.TestCase):
             lock[wid] = "h%011d" % i
         self.assertEqual(X.expand({"format": 1, "root": "h%011d" % 0, "lock": lock, "docs": docs}, 1), "x")
         self.assertEqual(sys.getrecursionlimit(), limit)
+
+
+def ref_doc(wid, n, **extra):
+    return {"schema": 1, "items": [{"id": "i%d" % i, "ref": {"wildcard": wid}, **extra} for i in range(n)]}
+
+
+class Limits(unittest.TestCase):
+    """기본 상한(SPEC 5절)에서 큰 묶음이 멈춘다. 상한이 없으면 끝나지 않거나 메모리를 다 쓴다."""
+
+    def bundle(self, root, **docs):
+        ids = {n: n * 12 for n in docs}
+        return {"format": 1, "root": "root", "lock": {w: "doc" + n for n, w in ids.items()}, "docs": {"root": root, **{"doc" + n: d for n, d in docs.items()}}}
+
+    def test_nested_spreads_stop_while_building_the_pool(self):
+        names = "ABCDEFGHIJ"
+        docs = {n: ref_doc(names[i + 1] * 12, 20, spread=True) if i < 9 else {"schema": 1, "items": [{"id": "x", "text": "x"}]} for i, n in enumerate(names)}
+        b = self.bundle({"schema": 1, "items": [{"id": "a", "text": "ok", "w": 1000000}, {"id": "b", "ref": {"wildcard": "A" * 12}}]}, **docs)
+        ex = X.Expander(b)
+        # 큰 하위가 뽑히지 않는 seed에서는 오류가 아니고, 뽑히는 seed에서만 멈춘다. 멈춘 뒤에도 다시 쓸 수 있다
+        self.assertEqual(ex.expand(1), "ok")
+        b["docs"]["root"]["items"][0]["w"] = 0
+        ex = X.Expander(b)
+        for _ in range(2):
+            with self.assertRaises(X.ExpandError) as e:
+                ex.expand(1)
+            self.assertEqual(e.exception.code, "E_BUDGET")
+
+    def test_large_text_and_many_entries(self):
+        refs = "${w:AAAAAAAAAAAA} "
+        for doc, n in [({"schema": 1, "items": [{"id": "x", "text": "a, " * 80000}]}, 100),
+                       ({"schema": 1, "items": [{"id": "i%d" % i, "text": "x"} for i in range(5000)]}, 9000),
+                       ({"schema": 1, "items": [{"id": "x", "text": "{" + "|" * 250000 + "}"}]}, 9000)]:
+            b = self.bundle({"schema": 1, "items": [{"id": "r", "text": refs * n}]}, A=doc)
+            self.assertEqual(run(b, None, 1), {"error": "E_BUDGET"})
+
+    def test_tree_sampling_equals_scan(self):
+        import random
+
+        rnd = random.Random(20261228)
+        for _ in range(400):
+            n = rnd.randint(1, 300)
+            weights = [rnd.choice([1, 1, 2, 7, X.MAX_WEIGHT]) for _ in range(n)]
+            k, seed = rnd.randint(1, n + 3), rnd.getrandbits(64)
+            a, b = X.SplitMix64(seed), X.SplitMix64(seed)
+            self.assertEqual(X._sample_tree(a, weights, k), X._sample_scan(b, weights, k))
+            self.assertEqual(a.state, b.state)
 
 
 @unittest.skipUnless(HAVE, "공통 테스트 세트가 없음")

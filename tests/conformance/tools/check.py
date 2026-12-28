@@ -240,11 +240,15 @@ def check_expand(rep, update):
             if "error" in got:
                 continue
             for vname, vb, how in variants(case["bundle"]):
-                vtrace = []
-                vgot = run_case(vb, limits, run["seed"], vtrace)
+                vtrace, btrace, vlimits = [], trace, limits
+                if how == "trace":
+                    # 글자 수 상한은 텍스트에 달려 있으므로 끄고 견준다
+                    vlimits, btrace = dict(limits or {}, maxLength=1 << 60), []
+                    run_case(case["bundle"], vlimits, run["seed"], btrace)
+                vgot = run_case(vb, vlimits, run["seed"], vtrace)
                 if how in ("text", "both") and vgot != got:
                     rep.fail(f"property {vname} expand/{fn} seed={run['seed']}: {got} vs {vgot}")
-                if how in ("trace", "both") and vtrace != trace:
+                if how in ("trace", "both") and vtrace != btrace:
                     rep.fail(f"property {vname} expand/{fn} seed={run['seed']}: trace differs")
         if update:
             save("expand/" + fn, case)

@@ -104,7 +104,8 @@ class Differential(unittest.TestCase):
         stats = {"text": 0, "error": 0}
         for case in range(1500):
             b = random_bundle(rng)
-            limits = rng.choice([None, None, {"maxExpansions": rng.randint(1, 30)}, {"maxDepth": rng.randint(0, 3)}])
+            limits = rng.choice([None, None, {"maxExpansions": rng.randint(1, 30)}, {"maxDepth": rng.randint(0, 3)},
+                                 {"maxEntries": rng.randint(1, 60)}, {"maxLength": rng.randint(0, 120)}])
             for seed in [0, 1, rng.getrandbits(64), (1 << 64) - 1]:
                 want = ref_run(self.R, b, seed, limits)
                 self.assertEqual(node_run(b, seed, limits), want, f"case {case} seed {seed}\n{json.dumps(b, ensure_ascii=False)[:2000]}")

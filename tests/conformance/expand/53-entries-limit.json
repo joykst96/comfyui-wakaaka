@@ -1,0 +1,41 @@
+{
+  "name": "entries-limit",
+  "about": "maxEntries 7. 루트의 후보는 spread를 펼치고 가중치 0을 넣어 4개(주석과 spread 자신은 빼고)다. a는 보기 3개라 7로 통과, b는 보기 4개라 8로 E_BUDGET, 참조 y002는 하위 후보 1개라 5로 통과한다. 뽑히지 않은 보기 안의 선택지는 세지 않는다(a 안의 {s|t}는 뽑혔을 때만 2를 더해 E_BUDGET).",
+  "covers": ["budget", "limits", "spread", "comment", "error"],
+  "limits": {"maxEntries": 7},
+  "bundle": {
+    "format": 1,
+    "root": "root00000000",
+    "lock": {"Wspread00000": "spread000001", "Wleaf0000000": "leaf00000001"},
+    "docs": {
+      "root00000000": {
+        "schema": 1,
+        "items": [
+          {"id": "a001", "text": "{p|q|{s|t}}"},
+          {"id": "b001", "text": "{0*p|q|r|s}"},
+          {"id": "c001", "text": "# 주석"},
+          {"id": "sp01", "ref": {"wildcard": "Wspread00000"}, "spread": true}
+        ]
+      },
+      "spread000001": {
+        "schema": 1,
+        "items": [{"id": "y001", "text": "x", "w": 0}, {"id": "y002", "text": "${w:Wleaf0000000}"}]
+      },
+      "leaf00000001": {"schema": 1, "items": [{"id": "l001", "text": "leaf"}]}
+    }
+  },
+  "runs": [
+    {"seed": "0", "text": "leaf"},
+    {"seed": "1", "error": "E_BUDGET"},
+    {"seed": "2", "text": "p"},
+    {"seed": "3", "error": "E_BUDGET"},
+    {"seed": "4", "text": "leaf"},
+    {"seed": "5", "text": "q"},
+    {"seed": "6", "text": "q"},
+    {"seed": "7", "text": "leaf"},
+    {"seed": "8", "text": "leaf"},
+    {"seed": "9", "text": "leaf"},
+    {"seed": "10", "text": "leaf"},
+    {"seed": "11", "error": "E_BUDGET"}
+  ]
+}
