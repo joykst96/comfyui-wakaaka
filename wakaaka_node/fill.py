@@ -51,7 +51,7 @@ def fill(wildcard, seed, follow_latest, lock_value, settings, client=None, cache
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= SEED_MAX:
         raise FillError(f"seed는 0 ~ 2^64-1 정수여야 함: {seed!r}")
     if settings.url is None:
-        raise FillError(f"와카아카 서버 주소 설정이 올바르지 않음: {settings.raw_url!r} (설정 → Wakaaka)")
+        raise FillError(f"와카아카 서버 주소가 올바르지 않음: {settings.raw_url!r} (환경 변수 WAKAAKA_SERVER_URL)")
     client = client or Client(settings.url)
     fixed = None
     if not follow_latest:

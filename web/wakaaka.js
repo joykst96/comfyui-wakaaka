@@ -1,4 +1,4 @@
-// 와카아카 노드의 화면 쪽 (DESIGN 8절). 설정 네 개(Wakaaka Text와 같이 쓴다), 정보 줄, 읽기 전용 text, 접힌 lock, "웹에서 열기" 버튼.
+// 와카아카 노드의 화면 쪽 (DESIGN 8절). 설정(Wakaaka Text와 같이 쓴다), 정보 줄, 읽기 전용 text, 접힌 lock, "웹에서 열기" 버튼.
 // 결과를 채우는 것은 서버 훅이고, 여기서는 훅이 보낸 값(wakaaka.fill)을 위젯에 반영만 한다.
 import { app } from "../../scripts/app.js";
 import { api } from "../../scripts/api.js";
@@ -16,16 +16,8 @@ function extractId(raw) {
   return m ? m[1] : null;
 }
 
-function serverUrl() {
-  const raw = app.extensionManager?.setting?.get("Wakaaka.ServerUrl") ?? DEFAULT_URL;
-  try {
-    const u = new URL(String(raw).trim());
-    if ((u.protocol === "http:" || u.protocol === "https:") && !u.username && !u.password && !u.search && !u.hash) {
-      return u.href.replace(/\/+$/, "");
-    }
-  } catch {}
-  return null;
-}
+// "웹에서 열기"가 쓸 주소. 환경 변수로 바꾼 주소는 /wakaaka/meta의 응답이 알려 준다(올바르지 않으면 null)
+let serverUrl = DEFAULT_URL;
 
 function parseLock(value) {
   try {
@@ -59,7 +51,10 @@ function fetchMeta(id, fresh = false) {
       .then((r) => r.json())
       .catch(() => ({ ok: false, error: "ComfyUI에 물어보지 못함" }));
     metaCache.set(id, p);
-    p.then((m) => m.ok || metaCache.delete(id)); // 실패는 다음에 다시 묻는다
+    p.then((m) => {
+      if (m.server !== undefined) serverUrl = m.server;
+      if (!m.ok) metaCache.delete(id); // 실패는 다음에 다시 묻는다
+    });
   }
   return metaCache.get(id);
 }
@@ -120,12 +115,11 @@ function setup(node) {
 
   const open = node.addWidget("button", "웹에서 열기", null, () => {
     const id = extractId(wc?.value);
-    const base = serverUrl();
-    if (!id || !base) {
-      app.extensionManager?.toast?.add({ severity: "warn", summary: "와카아카", detail: !id ? "와일드카드 ID가 없습니다" : "서버 주소 설정이 올바르지 않습니다", life: 3000 });
+    if (!id || !serverUrl) {
+      app.extensionManager?.toast?.add({ severity: "warn", summary: "와카아카", detail: !id ? "와일드카드 ID가 없습니다" : "서버 주소(환경 변수 WAKAAKA_SERVER_URL)가 올바르지 않습니다", life: 3000 });
       return;
     }
-    window.open(`${base}/w/${id}`, "_blank", "noopener");
+    window.open(`${serverUrl}/w/${id}`, "_blank", "noopener");
   });
   open.serialize = false;
   open.options = { ...open.options, serialize: false };
@@ -176,14 +170,6 @@ app.registerExtension({
         { text: "서버: 서버가 전개한 결과를 받음", value: "server" },
       ],
       tooltip: "두 모드의 결과는 같습니다. 로컬은 묶음을 캐시해 오프라인에서도 재현합니다.",
-    },
-    {
-      id: "Wakaaka.ServerUrl",
-      name: "서버 주소",
-      category: ["Wakaaka", "노드", "서버 주소"],
-      type: "text",
-      defaultValue: DEFAULT_URL,
-      tooltip: "http(s) 주소. 직접 띄운 서버는 예: http://127.0.0.1:3000",
     },
     {
       id: "Wakaaka.UserId",

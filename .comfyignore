@@ -1,0 +1,7 @@
+# Kept out of the Comfy Registry package (comfy node pack / publish): files ComfyUI never reads.
+# Patterns use .gitignore syntax, relative to the repository root. https://docs.comfy.org/registry/publishing
+
+/tests/
+/.github/
+/.gitattributes
+/.comfyignore

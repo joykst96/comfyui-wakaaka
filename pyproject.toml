@@ -1,0 +1,21 @@
+[project]
+name = "wakaaka"
+description = "Prompt wildcard nodes for Wakaaka (wakaaka.baepoyong.com): expand shared wildcards by ID and seed, and write prompts with Danbooru tag and wildcard autocomplete."
+version = "0.2.0"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+# Standard library only; nothing to install.
+dependencies = []
+classifiers = [
+    "Operating System :: OS Independent",
+]
+
+[project.urls]
+Repository = "https://github.com/joykst96/comfyui-wakaaka"
+Documentation = "https://github.com/joykst96/comfyui-wakaaka#readme"
+"Bug Tracker" = "https://github.com/joykst96/comfyui-wakaaka/issues"
+
+[tool.comfy]
+PublisherId = "joykst96"
+DisplayName = "Wakaaka"
+requires-comfyui = ">=0.43.0"

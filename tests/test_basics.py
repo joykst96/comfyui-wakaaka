@@ -4,8 +4,9 @@ import json
 import os
 import tempfile
 import unittest
+from unittest import mock
 
-from wakaaka_node import ids, settings
+from wakaaka_node import VERSION, ids, settings
 
 
 class ExtractId(unittest.TestCase):
@@ -55,6 +56,12 @@ class LockValue(unittest.TestCase):
         self.assertEqual(ids.lock_query(self.LOCK), "aaaaaaaaaaaa:111111111111,bbbbbbbbbbbb:222222222222")
 
 
+class Package(unittest.TestCase):
+    def test_pyproject_version(self):
+        with open(os.path.join(os.path.dirname(__file__), "..", "pyproject.toml"), encoding="utf-8") as f:
+            self.assertIn(f'\nversion = "{VERSION}"\n', f.read())
+
+
 class SettingsTest(unittest.TestCase):
     def test_normalize_url(self):
         good = {
@@ -76,13 +83,15 @@ class SettingsTest(unittest.TestCase):
             self.assertEqual((s.mode, s.url), (settings.DEFAULT_MODE, settings.DEFAULT_URL))
             os.makedirs(os.path.dirname(p))
             with open(p, "w", encoding="utf-8") as f:
-                json.dump({settings.MODE_KEY: "server", settings.URL_KEY: "http://192.168.0.10:8490/"}, f)
-            s = settings.load(p)
-            self.assertEqual((s.mode, s.url), ("server", "http://192.168.0.10:8490"))
+                json.dump({settings.MODE_KEY: "local", "Wakaaka.ServerUrl": "http://192.168.0.10:8490/"}, f)
+            s = settings.load(p)  # 옛 설정에 남은 주소는 읽지 않는다(SSRF)
+            self.assertEqual((s.mode, s.url), ("local", settings.DEFAULT_URL))
             with open(p, "w", encoding="utf-8") as f:
-                json.dump({settings.MODE_KEY: "weird", settings.URL_KEY: "file:///x"}, f)
-            s = settings.load(p)
-            self.assertEqual((s.mode, s.url), (settings.DEFAULT_MODE, None))
+                json.dump({settings.MODE_KEY: "weird"}, f)
+            self.assertEqual(settings.load(p).mode, settings.DEFAULT_MODE)
+            for env, want in [("http://127.0.0.1:8490/", "http://127.0.0.1:8490"), ("  ", settings.DEFAULT_URL), ("file:///x", None)]:
+                with mock.patch.dict(os.environ, {settings.URL_ENV: env}):
+                    self.assertEqual(settings.load(p).url, want, env)
             with open(p, "w", encoding="utf-8") as f:
                 f.write("{broken")
             self.assertEqual(settings.load(p).mode, settings.DEFAULT_MODE)

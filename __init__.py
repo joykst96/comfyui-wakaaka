@@ -45,7 +45,7 @@ def _cache_root():
 def _client():
     s = _settings()
     if s.url is None:
-        raise NetworkError("서버 주소 설정이 올바르지 않음")
+        raise NetworkError("서버 주소(환경 변수 WAKAAKA_SERVER_URL)가 올바르지 않음")
     return Client(s.url)
 
 
@@ -103,7 +103,7 @@ PromptServer.instance.add_on_prompt_handler(_on_prompt)
 
 @PromptServer.instance.routes.get("/wakaaka/meta")
 async def _meta(request):
-    """노드 표시용 이름·소유자·버전. 브라우저가 와카아카 서버를 직접 부르면 CORS에 막혀서 여기를 거친다."""
+    """노드 표시용 이름·소유자·버전과 "웹에서 열기"가 쓸 서버 주소. 브라우저가 와카아카 서버를 직접 부르면 CORS에 막혀서 여기를 거친다."""
     wid = extract_id(request.query.get("id", ""))
     if wid is None:
         return web.json_response({"ok": False, "error": "ID를 읽을 수 없음"})
@@ -113,16 +113,16 @@ async def _meta(request):
         user = "default"
     s = _settings(user)
     if s.url is None:
-        return web.json_response({"ok": False, "id": wid, "error": "서버 주소 설정이 올바르지 않음"})
+        return web.json_response({"ok": False, "id": wid, "server": None, "error": "서버 주소(환경 변수 WAKAAKA_SERVER_URL)가 올바르지 않음"})
     try:
         m = await asyncio.get_running_loop().run_in_executor(None, Client(s.url).meta, wid)
     except NetworkError:
         cached = CACHE.get_latest(wid)
         why = f"서버에 연결할 수 없음, 캐시 v{cached['v']}로 전개함" if cached else "서버에 연결할 수 없음, 캐시 없음"
-        return web.json_response({"ok": False, "id": wid, "error": why})
+        return web.json_response({"ok": False, "id": wid, "server": s.url, "error": why})
     except ApiError as e:
-        return web.json_response({"ok": False, "id": wid, "error": "찾을 수 없음" if e.status == 404 else f"서버 오류 {e.status}"})
-    return web.json_response({"ok": True, "id": wid, "name": m["name"], "owner": m["owner"], "version": m["version"]})
+        return web.json_response({"ok": False, "id": wid, "server": s.url, "error": "찾을 수 없음" if e.status == 404 else f"서버 오류 {e.status}"})
+    return web.json_response({"ok": True, "id": wid, "server": s.url, "name": m["name"], "owner": m["owner"], "version": m["version"]})
 
 
 @PromptServer.instance.routes.get("/wakaaka/tags/suggest")

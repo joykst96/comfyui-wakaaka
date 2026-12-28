@@ -6,19 +6,25 @@
 - **Wakaaka Text**: 여러 줄 프롬프트 칸. 태그와 와일드카드 자동완성이 붙고, 와카아카 문법(`${이름}`, `{a|b}`, `{2*a|b}`)을 전개한다.
 - **Wakaaka Text (Simple)**: Wakaaka Text와 같지만 텍스트 칸과 seed만 보인다.
 
+> **English:** ComfyUI nodes for [Wakaaka](https://wakaaka.baepoyong.com), a web service for editing and sharing prompt wildcards. *Wakaaka Wildcard* expands a wildcard by ID and seed; *Wakaaka Text* is a prompt box with Danbooru tag and wildcard autocomplete. The same wildcard and seed always give the same text as the website. Standard library only, nothing to install.
+>
+> **Network use:** the nodes only send GET requests, to two fixed hosts: `wakaaka.baepoyong.com` (public wildcards, by ID, seed and user name) and `huggingface.co` (the tag list for autocomplete). No account, password or token is used, and prompt text and images are never sent.
+
 와카아카는 프롬프트 와일드카드를 웹에서 편집·공유하는 서비스다. 웹, 서버, 이 노드가 같은 와일드카드와 seed에서 글자 단위로 같은 결과를 낸다. 서비스와 명세(`docs/SPEC.md`), 설계(`docs/DESIGN.md` 8절)는 와카아카 저장소 [joykst96/wakaaka](https://github.com/joykst96/wakaaka)에 있다.
 
 표준 라이브러리만 쓴다. 설치할 Python 패키지가 없다.
 
 ## 설치
 
-`ComfyUI/custom_nodes`에서 clone하고 ComfyUI를 다시 시작한다. 설치할 Python 패키지는 없다.
+ComfyUI Manager에서 `Wakaaka`를 찾아 설치하거나 `comfy node install wakaaka`를 쓴다(Comfy Registry). 설치한 뒤 ComfyUI를 다시 시작한다. 설치할 Python 패키지는 없다.
+
+직접 받으려면 `ComfyUI/custom_nodes`에서 clone한다.
 
 ```bash
 git clone https://github.com/joykst96/comfyui-wakaaka
 ```
 
-업데이트는 그 폴더에서 `git pull`. ComfyUI 레지스트리(Manager의 노드 검색)에는 올리지 않는다.
+업데이트는 그 폴더에서 `git pull`.
 
 ComfyUI Manager의 "Install via Git URL"에 같은 주소를 넣어도 된다. 다만 최신 Manager는 이 기능이 기본으로 꺼져 있어서, `ComfyUI/user/__manager/config.ini`의 `[default]`에 `allow_git_url_install = true`를 넣고 ComfyUI를 다시 시작해야 한다. ComfyUI가 루프백 주소(`127.0.0.1` 등)로만 열려 있을 때만 동작한다(Manager README "Dedicated install flags"). 예전 버전의 `security_level = weak`로는 더 이상 풀리지 않는다.
 
@@ -40,7 +46,7 @@ New-Item -ItemType Junction -Path <ComfyUI>\custom_nodes\comfyui-wakaaka -Target
 | `text` | 읽기 전용. 큐에 넣을 때 전개 결과가 채워진다 |
 | `lock` | 숨김. 정보 줄에 "v12에 고정 · 하위 3개"처럼 보인다 |
 
-"웹에서 열기" 버튼은 설정의 서버 주소로 그 와일드카드 페이지를 연다.
+"웹에서 열기" 버튼은 와카아카 웹에서 그 와일드카드 페이지를 연다.
 
 ### Wakaaka Text
 
@@ -73,24 +79,25 @@ New-Item -ItemType Junction -Path <ComfyUI>\custom_nodes\comfyui-wakaaka -Target
 
 - **웹에서 고친 와일드카드는 seed나 입력이 바뀔 때 반영된다.** seed가 무작위·증가이면 큐마다 최신을 받는다. 같은 seed로 고친 결과를 보려면 seed나 텍스트를 바꾸거나 ComfyUI를 다시 띄운다.
 - 앞의 결과는 ComfyUI가 켜져 있는 동안 메모리에 최근 256개까지 둔다. 서버에 연결하지 못해 캐시로 전개한 결과는 두지 않으므로, 서버가 돌아오면 최신을 받는다.
-- 서버 주소·유저 아이디·전개 모드 설정을 바꾸면 한 번 다시 전개한다.
+- 유저 아이디·전개 모드 설정을 바꾸면 한 번 다시 전개한다.
 
 ## 설정 (ComfyUI 설정 → Wakaaka)
 
-전개 모드, 서버 주소, 유저 아이디, 자동완성 켜고 끄기는 노드 위젯이 아니라 ComfyUI 설정 창에 있다. 두 모드는 결과가 같아서 워크플로마다 다르게 둘 이유가 없기 때문이다.
+전개 모드, 유저 아이디, 자동완성 켜고 끄기는 노드 위젯이 아니라 ComfyUI 설정 창에 있다. 두 모드는 결과가 같아서 워크플로마다 다르게 둘 이유가 없기 때문이다.
 
-- 여는 곳: 왼쪽 아래 톱니바퀴(설정) → 왼쪽 목록 아래쪽 "기타"의 **Wakaaka** → "노드" 아래 **자동완성 (와일드카드)**, **자동완성 (태그)**, **작가 태그 앞에 골뱅이(at) 붙이기**, **유저 아이디**, **서버 주소**, **전개 모드**
+- 여는 곳: 왼쪽 아래 톱니바퀴(설정) → 왼쪽 목록 아래쪽 "기타"의 **Wakaaka** → "노드" 아래 **자동완성 (와일드카드)**, **자동완성 (태그)**, **작가 태그 앞에 골뱅이(at) 붙이기**, **유저 아이디**, **전개 모드**
 - 설정 창 위쪽 검색에 `wakaaka`나 `전개 모드`를 쳐도 된다.
 
 | 설정 | 기본값 | 내용 |
 |---|---|---|
 | 전개 모드 `Wakaaka.Mode` | 서버 | 서버: 서버가 전개한 결과(`/api/w/{id}/resolve`)를 받는다. 로컬: 묶음(`/bundle`)을 받아 해시를 확인하고 이 PC에서 전개한다. 결과는 같다 |
-| 서버 주소 `Wakaaka.ServerUrl` | `https://wakaaka.baepoyong.com` | http(s)만. 직접 띄운 서버를 쓰려면 그 주소로 바꾼다 |
 | 유저 아이디 `Wakaaka.UserId` | 빈 값 | Wakaaka Text의 `${` 자동완성과 이름 해석에 쓸 와카아카 아이디 하나(영문·숫자·`_-` 3~32자). 비밀번호는 받지 않는다(모든 와일드카드가 공개). 유저 목록은 60초 캐시 |
 | 작가 태그 앞에 골뱅이(at) 붙이기 `Wakaaka.ArtistAt` | 꺼짐 | 켜면 태그 자동완성에서 작가 태그(분류 1)를 `@이름`으로 넣는다. 태그 자동완성이 켜져 있을 때만 뜻이 있다 |
 | 자동완성 (태그) `Wakaaka.TagAutocomplete` | 켜짐 | 텍스트 칸의 태그 목록. 다른 자동완성 확장과 함께 쓰면 끈다. 꺼져 있으면 ComfyUI를 띄울 때 태그 인덱스를 확인하지 않는다(아래) |
 | 자동완성 (태그) 다른 노드에도 `Wakaaka.TagAutocompleteOtherNodes` | 꺼짐 | 켜면 CLIP Text Encode 같은 다른 노드의 여러 줄 텍스트 칸에도 태그 자동완성을 붙인다(`${` 와일드카드 자동완성은 붙이지 않음). `자동완성 (태그)`가 켜져 있을 때만 동작한다. 메모 노드(`Note`, `MarkdownNote`)와 읽기 전용 칸은 뺀다. 다른 자동완성 확장과 같이 쓰면 끈다 |
 | 자동완성 (와일드카드) `Wakaaka.WildcardAutocomplete` | 켜짐 | `${` 뒤의 와일드카드 목록. 꺼도 손으로 친 `${이름}`은 큐에 넣을 때 그대로 찾는다(끄는 것은 목록뿐) |
+
+서버 주소는 `https://wakaaka.baepoyong.com`으로 고정이다. 직접 띄운 와카아카 서버를 쓰려면 ComfyUI를 띄우기 전에 환경 변수 `WAKAAKA_SERVER_URL`을 준다(http(s)만). 예: 실행용 `.bat`에 `set WAKAAKA_SERVER_URL=http://127.0.0.1:3000`. ComfyUI 설정에서는 바꿀 수 없다. ComfyUI에 접속한 다른 사람이 이 PC로 엉뚱한 주소에 요청을 보내게 하지 못하게 하려는 것이다. 예전 설정 `Wakaaka.ServerUrl`에 남은 값은 쓰지 않는다.
 
 - 자동완성 두 설정은 서로 따로 켜고 끄며, 바꾸면 새로 고침 없이 바로 적용된다. 꺼진 종류의 자리에서는 목록을 띄우지 않고 ↑↓·Enter·Tab·Esc를 가로채지 않으며 ComfyUI에 묻지도 않는다(Enter는 줄바꿈 그대로). 와일드카드만 끄면 `${` 뒤에서는 아무것도 뜨지 않는다(태그 목록을 대신 띄우지 않음). 둘 다 끄면 텍스트 칸 입력에 전혀 끼어들지 않는다.
 - 다른 노드의 칸에서도 뜨는 자리와 넣는 글자는 Wakaaka Text와 같다: `#`로 시작하는 줄에서는 뜨지 않고, `{…|…}` 안에서는 `|`를 이스케이프하며, 괄호는 `\(` `\)`로 넣는다(ComfyUI의 `{a|b}`와 강조 괄호에도 맞는 표기).

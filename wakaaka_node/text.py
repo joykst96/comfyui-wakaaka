@@ -227,7 +227,7 @@ def resolve_refs(text, refs_value, settings, client=None, userlists=None):
     if not isinstance(text, str):
         raise FillError("text가 문자열이 아님")
     if settings.url is None:
-        raise FillError(f"와카아카 서버 주소 설정이 올바르지 않음: {settings.raw_url!r} (설정 → Wakaaka)")
+        raise FillError(f"와카아카 서버 주소가 올바르지 않음: {settings.raw_url!r} (환경 변수 WAKAAKA_SERVER_URL)")
     return dump_refs_value(to_stored(text, refs_value, settings, client or Client(settings.url), userlists)[1], {})
 
 
@@ -246,7 +246,7 @@ def fill_text(text, seed, refs_value, settings, client=None, cache=None, userlis
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= SEED_MAX:
         raise FillError(f"seed는 0 ~ 2^64-1 정수여야 함: {seed!r}")
     if settings.url is None:
-        raise FillError(f"와카아카 서버 주소 설정이 올바르지 않음: {settings.raw_url!r} (설정 → Wakaaka)")
+        raise FillError(f"와카아카 서버 주소가 올바르지 않음: {settings.raw_url!r} (환경 변수 WAKAAKA_SERVER_URL)")
     client = client or Client(settings.url)
     stored, refs, ids, expands = to_stored(text, refs_value, settings, client, userlists)
     key = ("text", settings.url, stored, seed)
